@@ -6,112 +6,56 @@
 <title>Botboy Social</title>
 
 <style>
-:root{
-  --bg:#f0f2f5;
-  --card:#fff;
-  --text:#000;
-  --blue:#1877f2;
-}
-.dark{
-  --bg:#18191a;
-  --card:#242526;
-  --text:#e4e6eb;
-}
-*{box-sizing:border-box}
-body{
-  margin:0;
-  font-family:Arial;
-  background:var(--bg);
-  color:var(--text);
-}
+body{margin:0;font-family:Arial;background:#f0f2f5}
 .container{max-width:480px;margin:auto}
-.header{
-  background:var(--blue);
-  color:#fff;
-  text-align:center;
-  padding:14px;
-  font-weight:bold;
-  position:sticky;
-  top:0;
-}
-.card,.post{
-  background:var(--card);
-  padding:10px;
-  margin:10px;
-  border-radius:12px;
-}
-input,textarea,button{
-  width:100%;
-  border:none;
-  outline:none;
-  font-size:15px;
-}
-textarea{resize:none;min-height:60px}
-button{
-  background:var(--blue);
-  color:#fff;
-  padding:8px;
-  border-radius:8px;
-  margin-top:6px;
-}
-.post img,.post video{
-  width:100%;
-  border-radius:10px;
-  margin-top:6px;
-}
-.actions{
-  display:flex;
-  gap:10px;
-  margin-top:6px;
-}
-.like{cursor:pointer}
-.comment{
-  font-size:14px;
-  margin-top:4px;
-  padding-left:6px;
-  border-left:3px solid #555;
-}
+.header{background:#1877f2;color:#fff;padding:12px;text-align:center;font-weight:bold}
+.card,.post,.chat{background:#fff;margin:10px;padding:10px;border-radius:12px}
+input,textarea,button{width:100%;border:none;outline:none;font-size:15px}
+textarea{resize:none;min-height:50px}
+button{background:#1877f2;color:#fff;padding:8px;border-radius:8px;margin-top:5px}
+.post img{width:100%;border-radius:10px;margin-top:6px}
+.actions{display:flex;gap:10px;margin-top:5px;font-size:14px}
+.actions span{cursor:pointer}
+.comment{font-size:14px;margin-left:8px;border-left:3px solid #ccc;padding-left:6px}
 .time{font-size:12px;color:gray}
-.toggle{
-  position:absolute;
-  right:10px;
-  top:10px;
-  cursor:pointer;
-}
+.chatBox{max-height:200px;overflow:auto}
+.notify{background:#fffae6;padding:6px;margin:6px;border-radius:8px;font-size:14px}
 </style>
 </head>
 
 <body>
-<div class="container">
-  <div class="header">
-    Botboy Social
-    <span class="toggle" onclick="toggleDark()">🌙</span>
-  </div>
 
-  <!-- LOGIN -->
-  <div class="card" id="loginBox">
-    <input id="email" placeholder="Email">
-    <input id="password" type="password" placeholder="Mật khẩu">
-    <button onclick="login()">Đăng nhập / Đăng ký</button>
+<div class="container">
+  <div class="header">Botboy Social</div>
+
+  <!-- USER -->
+  <div class="card">
+    <input id="name" placeholder="Tên của bạn">
   </div>
 
   <!-- POST -->
-  <div class="card" id="postBox" style="display:none">
-    <textarea id="text" placeholder="Enter để gửi, Shift+Enter xuống dòng"></textarea>
-    <input type="file" id="file">
+  <div class="card">
+    <textarea id="text" placeholder="Enter để đăng bài"></textarea>
   </div>
 
+  <!-- NOTIFY -->
+  <div id="notify"></div>
+
+  <!-- POSTS -->
   <div id="posts"></div>
+
+  <!-- CHAT -->
+  <div class="chat">
+    <b>💬 Chat riêng</b>
+    <div class="chatBox" id="chatBox"></div>
+    <textarea id="chatText" placeholder="Enter để gửi tin nhắn"></textarea>
+  </div>
 </div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged } 
-from "https://www.gstatic.com/firebasejs/12.7.0/firebase-auth.js";
-import { getDatabase, ref, push, onValue, update } 
+import { getDatabase, ref, push, onValue, remove, update } 
 from "https://www.gstatic.com/firebasejs/12.7.0/firebase-database.js";
-import { getStorage, ref as sRef, uploadBytes, getDownloadURL } 
-from "https://www.gstatic.com/firebasejs/12.7.0/firebase-storage.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBIP18MaJLYbA2kyIU5ng872F7rGL-F8FY",
@@ -124,116 +68,117 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
 const db = getDatabase(app);
-const storage = getStorage(app);
+
 const postsRef = ref(db,"posts");
+const chatRef = ref(db,"chat/room1");
+const notifyRef = ref(db,"notifications");
 
-const loginBox = document.getElementById("loginBox");
-const postBox = document.getElementById("postBox");
-const postsDiv = document.getElementById("posts");
-const textInput = document.getElementById("text");
-const fileInput = document.getElementById("file");
+const nameInput=document.getElementById("name");
+const textInput=document.getElementById("text");
+const postsDiv=document.getElementById("posts");
+const notifyDiv=document.getElementById("notify");
+const chatBox=document.getElementById("chatBox");
+const chatText=document.getElementById("chatText");
 
-window.login = async ()=>{
-  const email=email.value;
-  const pass=password.value;
-  try{
-    await signInWithEmailAndPassword(auth,email,pass);
-  }catch{
-    await createUserWithEmailAndPassword(auth,email,pass);
-  }
-};
+const username=()=>nameInput.value||"Ẩn danh";
 
-onAuthStateChanged(auth,user=>{
-  if(user){
-    loginBox.style.display="none";
-    postBox.style.display="block";
-  }
-});
-
-// SEND POST
-async function sendPost(){
-  const text=textInput.value.trim();
-  const file=fileInput.files[0];
-  if(!text && !file) return;
-
-  let fileURL="", fileType="";
-  if(file){
-    const refFile=sRef(storage,"uploads/"+Date.now()+file.name);
-    await uploadBytes(refFile,file);
-    fileURL=await getDownloadURL(refFile);
-    fileType=file.type;
-  }
-
+/// POST
+function sendPost(){
+  if(!textInput.value) return;
   push(postsRef,{
-    uid:auth.currentUser.uid,
-    text,fileURL,fileType,
+    name:username(),
+    text:textInput.value,
     likes:0,
-    comments:{},
     time:Date.now()
   });
-
+  push(notifyRef,{text:`📝 ${username()} đăng bài mới`});
   textInput.value="";
-  fileInput.value="";
 }
-
-// ENTER SEND
 textInput.addEventListener("keydown",e=>{
-  if(e.key==="Enter" && !e.shiftKey){
+  if(e.key==="Enter"){
     e.preventDefault();
     sendPost();
   }
 });
 
-// REALTIME
+/// POSTS REALTIME
 onValue(postsRef,snap=>{
   postsDiv.innerHTML="";
   snap.forEach(c=>{
     const p=c.val();
     const id=c.key;
-    let media="";
-    if(p.fileURL){
-      if(p.fileType.startsWith("image")) media=`<img src="${p.fileURL}">`;
-      else media=`<video src="${p.fileURL}" controls></video>`;
-    }
-
     let commentsHTML="";
     if(p.comments){
-      Object.values(p.comments).forEach(cm=>{
-        commentsHTML+=`<div class="comment">${cm}</div>`;
+      Object.entries(p.comments).forEach(([cid,ct])=>{
+        commentsHTML+=`
+        <div class="comment">
+          ${ct}
+          <span onclick="delComment('${id}','${cid}')">❌</span>
+        </div>`;
       });
     }
-
     postsDiv.innerHTML=
     `<div class="post">
-      <div>${p.text||""}</div>
-      ${media}
+      <b>${p.name}</b>
+      <div>${p.text}</div>
       <div class="actions">
-        <span class="like" onclick="likePost('${id}',${p.likes||0})">❤️ ${p.likes||0}</span>
+        <span onclick="likePost('${id}',${p.likes||0})">❤️ ${p.likes||0}</span>
+        <span onclick="delPost('${id}')">🗑️ Xóa</span>
       </div>
-      <input placeholder="Bình luận..." onkeydown="if(event.key==='Enter')commentPost('${id}',this)">
+      <input placeholder="Bình luận..." 
+        onkeydown="if(event.key==='Enter')commentPost('${id}',this)">
       ${commentsHTML}
       <div class="time">${new Date(p.time).toLocaleString()}</div>
-    </div>` + postsDiv.innerHTML;
+    </div>`+postsDiv.innerHTML;
   });
 });
 
 window.likePost=(id,count)=>{
   update(ref(db,"posts/"+id),{likes:count+1});
 };
+window.delPost=(id)=>{
+  if(confirm("Xóa bài?")) remove(ref(db,"posts/"+id));
+};
 window.commentPost=(id,input)=>{
   if(!input.value) return;
   push(ref(db,"posts/"+id+"/comments"),input.value);
   input.value="";
 };
-
-// DARK MODE
-window.toggleDark=()=>{
-  document.body.classList.toggle("dark");
-  localStorage.setItem("dark",document.body.classList.contains("dark"));
+window.delComment=(pid,cid)=>{
+  remove(ref(db,"posts/"+pid+"/comments/"+cid));
 };
-if(localStorage.getItem("dark")==="true") document.body.classList.add("dark");
+
+/// CHAT
+chatText.addEventListener("keydown",e=>{
+  if(e.key==="Enter"){
+    e.preventDefault();
+    push(chatRef,{
+      name:username(),
+      text:chatText.value,
+      time:Date.now()
+    });
+    push(notifyRef,{text:`💬 Tin nhắn mới từ ${username()}`});
+    chatText.value="";
+  }
+});
+onValue(chatRef,snap=>{
+  chatBox.innerHTML="";
+  snap.forEach(c=>{
+    const m=c.val();
+    chatBox.innerHTML+=`<div><b>${m.name}:</b> ${m.text}</div>`;
+  });
+  chatBox.scrollTop=chatBox.scrollHeight;
+});
+
+/// NOTIFY
+onValue(notifyRef,snap=>{
+  notifyDiv.innerHTML="";
+  snap.forEach(c=>{
+    notifyDiv.innerHTML+=`<div class="notify">${c.val().text}</div>`;
+  });
+});
 </script>
+
 </body>
 </html>
