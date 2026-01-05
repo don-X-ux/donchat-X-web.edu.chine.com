@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Botboy Social</title>
+
+<style>
+body{
+  margin:0;
+  font-family:Arial, sans-serif;
+  background:#f0f2f5;
+}
+.container{
+  max-width:480px;
+  margin:auto;
+  padding:10px;
+}
+.header{
+  background:#1877f2;
+  color:white;
+  text-align:center;
+  padding:12px;
+  font-weight:bold;
+  border-radius:0 0 10px 10px;
+}
+.card{
+  background:white;
+  padding:10px;
+  margin-top:10px;
+  border-radius:10px;
+}
+input, textarea{
+  width:100%;
+  border:none;
+  outline:none;
+  font-size:15px;
+}
+textarea{
+  resize:none;
+  min-height:60px;
+}
+.file{
+  margin-top:5px;
+}
+.post{
+  background:white;
+  padding:10px;
+  margin-top:10px;
+  border-radius:10px;
+}
+.post b{
+  color:#1877f2;
+}
+.post img, .post video{
+  width:100%;
+  margin-top:5px;
+  border-radius:8px;
+}
+.time{
+  font-size:12px;
+  color:gray;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+  <div class="header">Botboy Social</div>
+
+  <div class="card">
+    <input id="name" placeholder="Tên của bạn"><br><br>
+    <textarea id="text" placeholder="Bạn đang nghĩ gì? (Enter để gửi)"></textarea>
+    <input type="file" id="file" class="file">
+  </div>
+
+  <div id="posts"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js";
+import { getDatabase, ref, push, onValue } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-database.js";
+import { getStorage, ref as sRef, uploadBytes, getDownloadURL } 
+from "https://www.gstatic.com/firebasejs/12.7.0/firebase-storage.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBIP18MaJLYbA2kyIU5ng872F7rGL-F8FY",
+  authDomain: "botboy-a79b9.firebaseapp.com",
+  databaseURL: "https://botboy-a79b9-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "botboy-a79b9",
+  storageBucket: "botboy-a79b9.firebasestorage.app",
+  messagingSenderId: "198373777184",
+  appId: "1:198373777184:web:5acb14f40cd6d8f5670145"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const storage = getStorage(app);
+const postsRef = ref(db,"posts");
+
+async function sendPost(){
+  const name = document.getElementById("name").value || "Ẩn danh";
+  const text = document.getElementById("text").value.trim();
+  const file = document.getElementById("file").files[0];
+  if(!text && !file) return;
+
+  let fileURL="", fileType="";
+  if(file){
+    const fileRef = sRef(storage,"uploads/"+Date.now()+"_"+file.name);
+    await uploadBytes(fileRef,file);
+    fileURL = await getDownloadURL(fileRef);
+    fileType = file.type;
+  }
+
+  push(postsRef,{
+    name,text,fileURL,fileType,time:Date.now()
+  });
+
+  document.getElementById("text").value="";
+  document.getElementById("file").value="";
+}
+
+// ENTER để gửi
+document.getElementById("text").addEventListener("keydown",e=>{
+  if(e.key==="Enter" && !e.shiftKey){
+    e.preventDefault();
+    sendPost();
+  }
+});
+
+onValue(postsRef,snap=>{
+  const posts=document.getElementById("posts");
+  posts.innerHTML="";
+  snap.forEach(c=>{
+    const p=c.val();
+    let media="";
+    if(p.fileURL){
+      if(p.fileType.startsWith("image")) media=`<img src="${p.fileURL}">`;
+      else if(p.fileType.startsWith("video")) media=`<video src="${p.fileURL}" controls></video>`;
+    }
+    posts.innerHTML=
+    `<div class="post">
+      <b>${p.name}</b>
+      <div>${p.text}</div>
+      ${media}
+      <div class="time">${new Date(p.time).toLocaleString()}</div>
+    </div>`+posts.innerHTML;
+  });
+});
+</script>
+
+</body>
+</html>
